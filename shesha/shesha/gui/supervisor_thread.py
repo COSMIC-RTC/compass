@@ -113,6 +113,7 @@ class SupervisorThread(QThread):
         self._running = True
         self._stop_requested = False
         self.status_changed.emit("Running")
+        self.supervisor.set_loop_running(True)
         
         self._last_time = time.time()
         self._frame_count = 0
@@ -125,6 +126,13 @@ class SupervisorThread(QThread):
                 # Wait if paused
                 if self._paused and not self._single_step:
                     time.sleep(0.01)  # Small sleep to avoid busy waiting
+                    continue
+
+                # Yield to external pause requests (e.g. telemetry grab)
+                if (not self._single_step
+                        and hasattr(self.supervisor, '_pause_event')
+                        and self.supervisor._pause_event.is_set()):
+                    time.sleep(0.005)
                     continue
                     
                 # Execute one iteration
@@ -149,6 +157,7 @@ class SupervisorThread(QThread):
             self.error_occurred.emit(f"Fatal error in loop: {str(e)}")
         finally:
             self._running = False
+            self.supervisor.set_loop_running(False)
             self.loop_finished.emit()
             self.status_changed.emit("Stopped")
             

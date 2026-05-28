@@ -101,13 +101,15 @@ def cmd_sim_run(args):
     runner = SimulationRunner(verbose=verbose)
     
     # Collect any extra arguments passed after --
-    script_args = getattr(args, 'script_args', None)
+    script_args = list(getattr(args, 'script_args', None) or [])
+    if getattr(args, 'rpyc', False):
+        script_args.append('--rpyc')
     
     success = runner.run(
         args.param_file,
         iterations=args.iterations,
         devices=args.devices,
-        script_args=script_args,
+        script_args=script_args or None,
     )
     
     sys.exit(0 if success else 1)
@@ -182,7 +184,9 @@ def cmd_sim_gui(args):
     
     # Otherwise, run normal local GUI (param_file is optional)
     # Collect any extra arguments passed after --
-    script_args = getattr(args, 'script_args', None)
+    script_args = list(getattr(args, 'script_args', None) or [])
+    if getattr(args, 'rpyc', False):
+        script_args.append('--rpyc')
     
     success = runner.gui(
         args.param_file,  # Can be None
@@ -190,7 +194,7 @@ def cmd_sim_gui(args):
         frequency_ratio=args.frequency_ratio,
         iterations=args.iterations,
         devices=args.devices,
-        script_args=script_args,
+        script_args=script_args or None,
     )
     
     sys.exit(0 if success else 1)
@@ -409,6 +413,7 @@ Examples:
     run_parser.add_argument("param_file", help="Path to parameter file")
     run_parser.add_argument("--iterations", type=int, help="Number of iterations")
     run_parser.add_argument("--devices", help="GPU devices (comma-separated)")
+    run_parser.add_argument("--rpyc", action="store_true", help="Start rpyc server using CanapassSupervisor (GENERIC controller)")
     run_parser.add_argument("script_args", nargs="*", help="Additional arguments to pass to the script")
     run_parser.set_defaults(func=cmd_sim_run)
     
@@ -424,6 +429,7 @@ Examples:
     gui_parser.add_argument("frequency_ratio", nargs="?", type=int, default=1, help="Frequency ratio for two-stages mode (default: 1)")
     gui_parser.add_argument("--iterations", type=int, help="Number of iterations")
     gui_parser.add_argument("--devices", help="GPU devices (comma-separated)")
+    gui_parser.add_argument("--rpyc", action="store_true", help="Start rpyc server using CanapassSupervisor (GENERIC controller)")
     gui_parser.add_argument("script_args", nargs="*", help="Additional arguments to pass to the GUI script")
     
     # Server mode options

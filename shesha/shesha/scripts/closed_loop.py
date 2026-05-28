@@ -29,6 +29,7 @@ with 'parameters_filename' the path to the parameters file
 Options:
   -h --help          Show this help message and exit
   --bench            For a timed call
+  --rpyc             Start an rpyc server using CanapassSupervisor (GENERIC controller)
   -i --interactive   keep the script interactive
   -d --devices devices Specify the devices
   -n --niter niter   Number of iterations
@@ -69,10 +70,15 @@ if __name__ == "__main__":
 
     supervisor = Supervisor(config)
 
-    supervisor.loop(supervisor.config.p_loop.niter, compute_tar_psf=compute_tar_psf)
+    if arguments["--rpyc"]:
+        from shesha.supervisor.canapassSupervisor import CanapassSupervisor
+        supervisor = CanapassSupervisor(config)
+        supervisor.connectRpycService(port=18862)
+    else:
+        supervisor.loop(supervisor.config.p_loop.niter, compute_tar_psf=compute_tar_psf)
 
-    if arguments["--interactive"]:
-        from shesha.util.ipython_embed import embed
-        from os.path import basename
+        if arguments["--interactive"]:
+            from shesha.util.ipython_embed import embed
+            from os.path import basename
 
-        embed(basename(__file__), locals())
+            embed(basename(__file__), locals())

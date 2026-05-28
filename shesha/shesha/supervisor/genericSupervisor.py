@@ -18,6 +18,7 @@
 
 
 from abc import ABC, abstractmethod
+import threading
 from shesha.sutra_wrap import carma_context
 
 
@@ -48,6 +49,8 @@ class GenericSupervisor(ABC):
         self.config = config
         self.is_init = False
         self.iter = 0
+        self._pause_event = threading.Event()  # set = pause requested
+        self._loop_running = False
 
         if self.config.p_loop.devices.size > 1:
             self.context = carma_context.get_instance_ngpu(
@@ -74,6 +77,21 @@ class GenericSupervisor(ABC):
             framecounter : (int) : Number of iteration already performed
         """
         return self.iter
+
+    def pause_loop(self) -> None:
+        """Ask the supervisor thread to pause before the next iteration."""
+        self._pause_event.set()
+
+    def resume_loop(self) -> None:
+        """Resume the supervisor thread."""
+        self._pause_event.clear()
+
+    def is_loop_running(self) -> bool:
+        """Return True if the supervisor thread is actively iterating."""
+        return self._loop_running
+
+    def set_loop_running(self, val: bool) -> None:
+        self._loop_running = val
 
     def force_context(self) -> None:
         """Active all the GPU devices specified in the parameters file"""

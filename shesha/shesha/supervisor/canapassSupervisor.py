@@ -26,6 +26,9 @@ with 'parameters_filename' the path to the parameters file
 
 Options:
   -h, --help                Show this help message and exit
+  --rpyc                    Start an rpyc server (port 18862) using CanapassSupervisor
+                            (GENERIC controller). Without this flag, CompassSupervisor
+                            is used with the controller type defined in the config.
   -f, --freq freq           change the frequency of the loop
   -d, --delay delay         change the delay of the loop
   -s, --spiders spiders     change the spiders size
@@ -38,6 +41,8 @@ Options:
 """
 
 import numpy as np
+import rpyc
+from rpyc.utils.server import ThreadedServer
 
 from subprocess import Popen, PIPE
 
@@ -52,38 +57,59 @@ from shesha.supervisor.compassSupervisor import CompassSupervisor
 # from carma.hppost_obj import host_obj_Double1D, host_obj_Double2D
 
 
+class CanapassRpycService(rpyc.Service):
+    """rpyc service exposing the CanapassSupervisor and its sub-objects.
+
+    Clients access attributes via ``conn.root.<name>``, e.g.
+    ``conn.root.supervisor``, ``conn.root.supervisor_rtc``.
+    ``allow_public_attrs`` in the server config makes every public attribute
+    automatically accessible without explicit ``exposed_`` methods.
+    """
+
+    def __init__(self, supervisor: "CanapassSupervisor") -> None:
+        self.supervisor = supervisor
+        self.supervisor_rtc = supervisor.rtc
+        self.supervisor_wfs = supervisor.wfs
+        self.supervisor_target = supervisor.target
+        self.supervisor_dms = supervisor.dms
+        self.supervisor_config = supervisor.config
+
+
 class CanapassSupervisor(CompassSupervisor):
     def __init__(self, config) -> None:
         print("switching to a generic controller")
         config.p_controllers[0].type = scons.ControllerType.GENERIC
         CompassSupervisor.__init__(self, config)
 
+    def connectRpycService(self, port: int = 18862) -> None:
+        """Start an rpyc ThreadedServer exposing this supervisor.
 
-# def initModalGain(self, gain, cmatModal, modal_basis, control=0, reset_gain=True):
-#     """
-#     Given a gain, cmat and btt2v initialise the modal gain mode
-#     """
-#     print("TODO: A RECODER !!!!")
-#     nmode_total = modal_basis.shape[1]
-#     nactu_total = modal_basis.shape[0]
-#     nfilt = nmode_total - cmatModal.shape[0]
-#     ctrl = self._sim.rtc.d_control[control]
-#     ctrl.set_commandlaw('modal_integrator')
-#     cmat = np.zeros((nactu_total, cmatModal.shape[1]))
-#     dec = cmat.shape[0] - cmatModal.shape[0]
-#     cmat[:-dec, :] += cmatModal  # Fill the full Modal with all non-filtered modes
-#     modes2V = np.zeros((nactu_total, nactu_total))
-#     dec2 = modes2V.shape[1] - modal_basis.shape[1]
-#     modes2V[:, :-dec2] += modal_basis
-#     mgain = np.ones(len(modes2V)) * gain  # Initialize the gain
-#     ctrl.set_matE(modes2V)
-#     ctrl.set_cmat(cmat)
-#     if reset_gain:
-#         ctrl.set_modal_gains(mgain)
+        Blocks until the server is stopped (call from a thread or the main
+        block).  Clients connect with::
 
-# def leaveModalGain(self, control=0):
-#     ctrl = self._sim.rtc.d_control[control]
-#     ctrl.set_commandlaw('integrator')
+            import rpyc
+            conn = rpyc.connect(host, port,
+                                config={"allow_public_attrs": True,
+                                        "allow_pickle": True})
+            supervisor = conn.root.supervisor
+            supervisor_rtc = conn.root.supervisor_rtc
+
+        Args:
+            port: TCP port to listen on. Default is 18862.
+        """
+        service = CanapassRpycService(self)
+        server = ThreadedServer(
+            service,
+            port=port,
+            protocol_config={
+                "allow_public_attrs": True,
+                "bind_threads": False,
+                "allow_pickle": True,
+            },
+        )
+        print(f"Starting rpyc server on port {port}")
+        server.start()
+
 
 
 class loopHandler:
@@ -145,60 +171,8 @@ if __name__ == "__main__":
         config.p_targets[1].set_xpos(float(arguments["--offaxis"]))
         config.p_targets[2].set_xpos(float(arguments["--offaxis"]))
 
-    supervisor = CanapassSupervisor(config)
-
-    try:
-        from hraa.server.pyroServer import PyroServer
-        import Pyro4
-
-        Pyro4.config.REQUIRE_EXPOSE = False
-        p = Popen("whoami", shell=True, stdout=PIPE, stderr=PIPE)
-        out, err = p.communicate()
-        if err != b"":
-            print(err)
-            raise Exception("ERROR CANNOT RECOGNIZE USER")
-        else:
-            user = out.split(b"\n")[0].decode("utf-8")
-            print("User is " + user)
-        if supervisor.corono is None:
-            from shesha.util.pyroEmptyClass import PyroEmptyClass
-
-            coro2pyro = PyroEmptyClass()
-        else:
-            coro2pyro = supervisor.corono
-        devices = [
-            supervisor,
-            supervisor.rtc,
-            supervisor.wfs,
-            supervisor.target,
-            supervisor.tel,
-            supervisor.basis,
-            supervisor.calibration,
-            supervisor.atmos,
-            supervisor.dms,
-            supervisor.config,
-            supervisor.modalgains,
-            coro2pyro,
-        ]
-        names = [
-            "supervisor",
-            "supervisor_rtc",
-            "supervisor_wfs",
-            "supervisor_target",
-            "supervisor_tel",
-            "supervisor_basis",
-            "supervisor_calibration",
-            "supervisor_atmos",
-            "supervisor_dms",
-            "supervisor_config",
-            "supervisor_modalgains",
-            "supervisor_corono",
-        ]
-        nname = []
-        for name in names:
-            nname.append(name + "_" + user)
-        server = PyroServer(listDevices=devices, listNames=nname)
-        # server.add_device(supervisor, "waoconfig_" + user)
-        server.start()
-    except BaseException:
-        raise EnvironmentError("Missing dependencies (code HRAA or Pyro4 or Dill Serializer)")
+    if arguments["--rpyc"]:
+        supervisor = CanapassSupervisor(config)
+        supervisor.connectRpycService(port=18862)
+    else:
+        supervisor = CompassSupervisor(config)

@@ -47,12 +47,13 @@ from .remote_supervisor_client import RemoteSupervisorClient
 class CompassMainWindow(QMainWindow):
     """Main window for COMPASS GUI"""
     
-    def __init__(self):
+    def __init__(self, use_rpyc: bool = False):
         super().__init__()
         self.supervisor = None
         self.supervisor_thread = None
         self.config = None
         self.param_file = None
+        self.use_rpyc = use_rpyc
         
         # Two-stages mode support
         self.is_two_stages = False
@@ -504,9 +505,25 @@ class CompassMainWindow(QMainWindow):
                 
                 self.status_bar.showMessage("Two-stages supervisor initialized successfully")
             else:
-                # Single stage mode: use standard CompassSupervisor
-                from shesha.supervisor.compassSupervisor import CompassSupervisor
-                self.supervisor = CompassSupervisor(self.config)
+                # Single stage mode
+                if self.use_rpyc:
+                    from shesha.supervisor.canapassSupervisor import (
+                        CanapassSupervisor,
+                    )
+                    self.supervisor = CanapassSupervisor(self.config)
+                    import threading
+                    t = threading.Thread(
+                        target=self.supervisor.connectRpycService,
+                        kwargs={"port": 18862},
+                        daemon=True,
+                    )
+                    t.start()
+                    self.status_bar.showMessage(
+                        "rpyc server started on port 18862"
+                    )
+                else:
+                    from shesha.supervisor.compassSupervisor import CompassSupervisor
+                    self.supervisor = CompassSupervisor(self.config)
                 self.is_two_stages = False
             
             # Create and setup supervisor thread

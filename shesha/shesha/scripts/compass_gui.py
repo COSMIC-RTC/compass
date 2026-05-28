@@ -33,6 +33,7 @@ with:
 
 Options:
   -h --help          Show this help message and exit
+  --rpyc             Start an rpyc server using CanapassSupervisor instead of launching the GUI
 """
 
 import sys
@@ -45,14 +46,14 @@ from docopt import docopt
 def main():
     """Main entry point for COMPASS GUI"""
     arguments = docopt(__doc__)
-    
+
     # Create Qt application
     app = QApplication(sys.argv)
     app.setApplicationName("COMPASS GUI")
     app.setOrganizationName("COSMIC Team")
     
     # Create main window
-    window = CompassMainWindow()
+    window = CompassMainWindow(use_rpyc=arguments["--rpyc"])
     
     # Load parameter file(s) if provided
     param_file = arguments.get("<parameters_filename>")
